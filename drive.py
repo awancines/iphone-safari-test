@@ -315,12 +315,24 @@ def block_all_cookies():
         # iOS 26: Safari > Advanced > Block All Cookies
         axe("gesture", "scroll-up", "--until-label", "Advanced", timeout=600)
         time.sleep(3)
-        els = flat(tree())
-        adv = next((x for x in els if (x.get("AXLabel") or "") == "Advanced"), None)
-        if adv:
-            tap_xy(*center(adv), "Settings: Advanced")
-            time.sleep(8)
+        for _ in range(5):
+            els = flat(tree())
+            adv = next((x for x in els if (x.get("AXLabel") or "") == "Advanced"), None)
+            if adv and 80 < center(adv)[1] < SCREEN[1] - 90:
+                tap_xy(*center(adv), "Settings: Advanced")
+                time.sleep(8)
+                break
+            step(f"Advanced at y={center(adv)[1] if adv else None}; scrolling")
+            axe("gesture", "scroll-down", "--distance", "0.4")
+            time.sleep(4)
         s = Snap("safari_advanced")
+        e = ax_find(s.els, r"^Block All Cookies")
+    for _ in range(4):
+        if e and center(e)[1] < SCREEN[1] - 90:
+            break
+        axe("gesture", "scroll-down", "--distance", "0.4")
+        time.sleep(4)
+        s = Snap("safari_advanced_scrolled")
         e = ax_find(s.els, r"^Block All Cookies")
     if not e:
         step("Block All Cookies switch not found")
