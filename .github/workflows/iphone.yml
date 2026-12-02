@@ -4,21 +4,20 @@ on:
     inputs:
       modes:
         description: "normal,private"
-        default: "normal,private"
+        default: "normal"
       slug:
         default: "my-cafe-473245"
+      tests:
+        description: 'JSON list: cookie, flow, dark, block'
+        default: '["dark","block"]'
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - test: cookie
-            wait: "25"
-          - test: flow
-            wait: "45"
+        test: ${{ fromJSON(inputs.tests) }}
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - name: Install AXe
@@ -28,7 +27,7 @@ jobs:
           MODES: ${{ inputs.modes }}
           SLUG: ${{ inputs.slug }}
           TEST: ${{ matrix.test }}
-          WAIT: ${{ matrix.wait }}
+          WAIT: "45"
         run: python3 drive.py
       - uses: actions/upload-artifact@v4
         if: always()

@@ -290,8 +290,65 @@ if TEST == "cookie":
     step("done")
     raise SystemExit(0)
 
+def block_all_cookies():
+    # Settings > Apps > Safari > Block All Cookies (a normal-looking Safari).
+    step("turning on Safari's Block All Cookies in Settings")
+    sh("xcrun", "simctl", "terminate", U, "com.apple.mobilesafari")
+    sh("xcrun", "simctl", "launch", U, "com.apple.Preferences", timeout=300)
+    time.sleep(WAIT)
+    for label in ["Apps", "Safari"]:
+        axe("gesture", "scroll-up", "--until-label", label, timeout=600)
+        time.sleep(3)
+        els = flat(tree())
+        e = next((x for x in els if (x.get("AXLabel") or "") == label), None)
+        if not e:
+            Snap("settings_missing_" + label)
+            step(f"Settings: '{label}' not found")
+            return False
+        tap_xy(*center(e), f"Settings: {label}")
+        time.sleep(8)
+    axe("gesture", "scroll-up", "--until-label", "Block All Cookies", timeout=600)
+    time.sleep(3)
+    s = Snap("safari_settings")
+    e = ax_find(s.els, r"^Block All Cookies")
+    if not e:
+        step("Block All Cookies switch not found")
+        return False
+    step(f"Block All Cookies before: value={e.get('AXValue')}")
+    tap_xy(*center(e), "Block All Cookies switch")
+    time.sleep(5)
+    s = Snap("block_confirm")
+    b = ax_find(s.els, r"^Block All \|")
+    if b:
+        tap_xy(*center(b), "confirm Block All")
+        time.sleep(5)
+    s = Snap("safari_settings_after")
+    e = ax_find(s.els, r"^Block All Cookies")
+    step(f"Block All Cookies after: value={(e or {}).get('AXValue')}")
+    sh("xcrun", "simctl", "terminate", U, "com.apple.Preferences")
+    sh("xcrun", "simctl", "launch", U, "com.apple.mobilesafari", timeout=300)
+    time.sleep(WAIT)
+    return True
+
+
+if TEST == "dark":
+    # Only the look: is a NORMAL tab's address bar dark in Dark Mode?
+    sh("xcrun", "simctl", "ui", U, "appearance", "dark")
+    time.sleep(10)
+    open_link(f"{BASE}/open/{SLUG}", "dark mode, normal tab: stand tap")
+    time.sleep(WAIT)
+    s = Snap("dark_mode_normal_tab")
+    step(f"RESULT dark: normal tab in Dark Mode, tab {s.tab} private={s.private}")
+    step("done")
+    raise SystemExit(0)
+
+if TEST == "block":
+    if not block_all_cookies():
+        step("could not turn on Block All Cookies; stopping")
+        raise SystemExit(0)
+
 for mode in MODES:
-    step(f"===== TONI FLOW, MODE {mode} =====")
+    step(f"===== TONI FLOW, MODE {mode}{' + BLOCK ALL COOKIES' if TEST == 'block' else ''} =====")
     if mode == "private" and not go_private():
         step("could not open a Private tab; skipping")
         continue
