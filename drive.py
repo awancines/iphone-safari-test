@@ -206,16 +206,27 @@ def sign_up(tag):
         step(f"{tag}: sign-up form not on screen")
         return False
     phone = "0819" + "".join(random.choice("0123456789") for _ in range(8))
-    for attempt in range(3):
+    step(f"{tag}: waiting for the page to finish loading before typing")
+    time.sleep(40)
+    target = (name[0], name[1] + 30)
+    for attempt in range(4):
         close_tips()
-        tap_xy(name[0], name[1] + 30, f"{tag} name field (try {attempt + 1})")
-        time.sleep(6)
+        tap_xy(target[0], target[1], f"{tag} name field (try {attempt + 1})")
+        time.sleep(8)
         axe("type", f"iPhone Test {tag}")
-        time.sleep(3)
+        time.sleep(4)
         s = Snap(f"{tag}_name_typed")
         if s.find(r"iPhone Test"):
             break
-        name = s.find(r"^(Your name|Nama kamu)") or name
+        # The page may have scrolled: find the name field again (by its label,
+        # or just above the "Phone number" label).
+        lab = s.find(r"^(Your name|Nama kamu)")
+        ph = s.find(r"^(Phone number|Nomor HP)")
+        if lab:
+            target = (lab[0], lab[1] + 30)
+        elif ph:
+            target = (SCREEN[0] / 2, ph[1] - 50)
+        step(f"{tag}: name not typed yet; next try at {target[0]:.0f},{target[1]:.0f}")
     ph = s.find(r"0812 ?3456") or s.find(r"^(Phone number|Nomor HP)")
     if not ph:
         step(f"{tag}: phone field not on screen")
