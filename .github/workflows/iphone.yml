@@ -16,9 +16,9 @@ jobs:
           - test: cookie
             wait: "25"
           - test: flow
-            wait: "60"
+            wait: "45"
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Install AXe

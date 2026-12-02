@@ -1,10 +1,9 @@
-# Toni's flow on a virtual iPhone, in the real iOS Safari:
-#   1. the stand link opens in Safari (as an NFC tap does: from outside Safari)
-#   2. sign up on that page
-#   3. the stamp link opens in Safari (again from outside)
-# Run once in a normal tab and once in a Private tab. Every step leaves a
-# screenshot and the screen's accessibility tree in out/, and its UTC time in
-# out/steps.txt, so the run can be matched against the server's own logs.
+# Toni's flow on a virtual iPhone, in the real iOS Safari.
+#   TEST=cookie: a tiny cookie test (httpbin.org), no heavy page.
+#   TEST=flow:   stand link -> sign up -> stamp link on tapstik.app.
+# Links are opened "from outside" Safari (simctl openurl), as an NFC tap does.
+# Each step: screenshot, the text read off it (Apple Vision), and which Safari
+# tab is showing (its id, and IsPrivate) in out/, with UTC times in steps.txt.
 import datetime
 import json
 import os
@@ -18,6 +17,8 @@ os.makedirs(OUT, exist_ok=True)
 BASE = "https://tapstik.app"
 SLUG = os.environ.get("SLUG", "my-cafe-473245")
 MODES = [m for m in os.environ.get("MODES", "normal,private").split(",") if m]
+TEST = os.environ.get("TEST", "flow")
+WAIT = int(os.environ.get("WAIT", "20"))
 logf = open(os.path.join(OUT, "steps.txt"), "a")
 n = 0
 
@@ -51,7 +52,7 @@ def pick_device():
             continue
         ver = (int(m.group(1)), int(m.group(2)))
         for dev in devs:
-            if re.match(r"iPhone \d+$|iPhone \d+ Pro$|iPhone 1\d", dev["name"]):
+            if re.match(r"iPhone \d+$", dev["name"]):
                 key = (ver, dev["name"] == "iPhone 17", dev["name"])
                 if not best or key > best[0]:
                     best = (key, dev)
@@ -59,14 +60,14 @@ def pick_device():
     return best[1]["udid"]
 
 
+sh("swiftc", "-O", "-o", "ocr", "ocr.swift", timeout=600)
 U = pick_device()
 sh("xcrun", "simctl", "boot", U)
-sh("xcrun", "simctl", "bootstatus", U, "-b", check=True, timeout=600)
+sh("xcrun", "simctl", "bootstatus", U, "-b", check=True, timeout=900)
 time.sleep(5)
-step("axe check: " + sh("axe", "list-simulators", timeout=120).stdout[:300].replace("\n", " / "))
-# First Safari launch (any welcome screens) before the test starts.
+sh("axe", "list-simulators", timeout=120)
 sh("xcrun", "simctl", "launch", U, "com.apple.mobilesafari", timeout=120)
-time.sleep(10)
+time.sleep(15)
 
 
 def axe(*a, timeout=180):
@@ -78,7 +79,7 @@ def tree():
     try:
         return json.loads(r.stdout)
     except Exception:
-        return {"raw": r.stdout[:20000], "err": r.stderr[:2000]}
+        return {}
 
 
 def flat(t):
@@ -98,150 +99,171 @@ def flat(t):
     return out
 
 
-def text_of(e):
-    return " ".join(str(e.get(k) or "") for k in ("AXLabel", "label", "AXValue", "value", "title", "AXUniqueId", "identifier"))
-
-
-def kind(e):
-    return " ".join(str(e.get(k) or "") for k in ("type", "role", "role_description", "AXRole"))
-
-
 def center(e):
     f = e["frame"]
-    if isinstance(f, dict):
-        return f["x"] + f["width"] / 2, f["y"] + f["height"] / 2
-    nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", str(f))]
-    return nums[0] + nums[2] / 2, nums[1] + nums[3] / 2
+    return f["x"] + f["width"] / 2, f["y"] + f["height"] / 2
 
 
-def snap(name):
-    global n
-    n += 1
-    base = os.path.join(OUT, f"{n:02d}_{name}")
-    sh("xcrun", "simctl", "io", U, "screenshot", base + ".png", timeout=300)
-    t = tree()
-    json.dump(t, open(base + ".json", "w"), indent=1)
-    els = flat(t)
-    with open(base + ".txt", "w") as f:
-        for e in els:
-            f.write(f"{kind(e)[:30]:30} | {text_of(e).strip()[:120]}\n")
-    return els
-
-
-def find(els, pattern, kinds=None):
+def ax_find(els, pattern):
     for e in els:
-        if re.search(pattern, text_of(e), re.I) and (not kinds or re.search(kinds, kind(e), re.I)):
+        s = f"{e.get('AXLabel') or ''} | {e.get('AXUniqueId') or ''}"
+        if re.search(pattern, s, re.I):
             return e
     return None
 
 
-def tap(e, why):
-    x, y = center(e)
+SCREEN = (402.0, 874.0)
+
+
+class Snap:
+    def __init__(self, name):
+        global n, SCREEN
+        n += 1
+        self.base = os.path.join(OUT, f"{n:02d}_{name}")
+        sh("xcrun", "simctl", "io", U, "screenshot", self.base + ".png", timeout=300)
+        self.els = flat(tree())
+        app = ax_find(self.els, r"^Safari \|")
+        if app:
+            SCREEN = (app["frame"]["width"], app["frame"]["height"])
+        doc = ax_find(self.els, r"TabDocument\?")
+        tabid = (doc or {}).get("AXUniqueId") or ""
+        self.tab = (re.search(r"UUID=([0-9A-F]{8})", tabid) or [None, "?"])[1]
+        self.private = (re.search(r"IsPrivate=(\w+)", tabid) or [None, "?"])[1]
+        r = sh("./ocr", self.base + ".png", timeout=180)
+        try:
+            self.ocr = json.loads(r.stdout or "[]")
+        except Exception:
+            self.ocr = []
+        self.text = " / ".join(o["t"] for o in self.ocr)
+        open(self.base + ".txt", "w").write(
+            f"tab={self.tab} private={self.private}\n" + "\n".join(o["t"] for o in self.ocr) + "\n"
+        )
+        step(f"[{name}] tab {self.tab} private={self.private} | {self.text[:220]}")
+
+    def find(self, pattern):
+        for o in self.ocr:
+            if re.search(pattern, o["t"], re.I):
+                return o["x"] * SCREEN[0], o["y"] * SCREEN[1]
+        return None
+
+
+def tap_xy(x, y, why):
     step(f"tap {why} at {x:.0f},{y:.0f}")
     axe("tap", "-x", str(int(x)), "-y", str(int(y)))
-    time.sleep(1.5)
+    time.sleep(2)
 
 
-def open_link(path, why):
-    step(f"OPEN FROM OUTSIDE ({why}): {BASE}{path}")
-    sh("xcrun", "simctl", "openurl", U, BASE + path, timeout=600)
+def close_tips():
+    els = flat(tree())
+    b = ax_find(els, r"xmark\.circle\.fill|^Close \|")
+    if b:
+        tap_xy(*center(b), "close Safari tip")
+
+
+def open_link(url, why):
+    step(f"OPEN FROM OUTSIDE ({why}): {url}")
+    sh("xcrun", "simctl", "openurl", U, url, timeout=600)
     time.sleep(WAIT)
-
-
-SIGNUP = r"Nama kamu|Your name|Baru di sini|New here|Dapatkan kartu|Get my card"
-
-
-def verdict(els, where):
-    fields = [e for e in els if re.search(r"TextField|text field", kind(e), re.I)]
-    signup = bool(find(els, SIGNUP)) and len(fields) >= 1
-    step(f"RESULT {where}: {'SIGN-UP PAGE' if signup else 'not the sign-up page (card?)'}")
-    return signup
-
-
-def sign_up(tag):
-    els = snap(f"{tag}_stand_opened")
-    fields = [e for e in els if re.search(r"TextField|text field", kind(e), re.I)]
-    step(f"{tag}: {len(fields)} text fields on the stand page")
-    if len(fields) < 2:
-        step(f"{tag}: sign-up form not found, see screenshot")
-        return False
-    fields.sort(key=lambda e: center(e)[1])
-    phone = "0819" + "".join(random.choice("0123456789") for _ in range(8))
-    tap(fields[0], f"{tag} name field")
-    axe("type", f"iPhone Test {tag}")
-    els = snap(f"{tag}_name_typed")
-    fields = sorted([e for e in els if re.search(r"TextField|text field", kind(e), re.I)], key=lambda e: center(e)[1])
-    tap(fields[1], f"{tag} phone field")
-    axe("type", phone)
-    snap(f"{tag}_phone_typed")
-    step(f"{tag}: submit sign-up (Return) with test number ending {phone[-4:]}")
-    axe("key", "40")
-    time.sleep(WAIT)
-    els = snap(f"{tag}_after_signup")
-    ok = not verdict(els, f"{tag} after sign-up")
-    time.sleep(8)  # the card polls the server meanwhile (proves the card is saved in this tab)
-    return ok
+    close_tips()
 
 
 def go_private():
-    els = snap("before_private")
-    b = find(els, r"^\s*(Tabs|Show Tabs|Tab Overview|TabOverviewButton)\b", r"Button") or find(els, r"\bTabs\b", r"Button")
-    if not b:
-        step("tabs button not found")
+    s = Snap("before_private")
+    more = ax_find(s.els, r"MoreMenuButton|^More \|")
+    if not more:
+        step("More button not found")
         return False
-    tap(b, "tabs button")
-    els = snap("tab_overview")
-    p = find(els, r"\bPrivate\b")
-    if not p:
-        step("Private not found in tab overview")
-        return False
-    tap(p, "Private")
-    els = snap("private_group")
-    plus = find(els, r"New Tab|New Private Tab|^\s*Add\b", r"Button")
-    if plus:
-        tap(plus, "new private tab")
-        snap("private_new_tab")
-    return True
+    tap_xy(*center(more), "More (⋯)")
+    s = Snap("more_menu")
+    p = ax_find(s.els, r"New Private Tab|Private")
+    if p:
+        tap_xy(*center(p), "New Private Tab")
+    else:
+        xy = s.find(r"Private")
+        if not xy:
+            step("no Private item in the menu")
+            return False
+        tap_xy(*xy, "Private (from screen text)")
+    s = Snap("private_tab")
+    return s.private == "true"
 
 
-TEST = os.environ.get("TEST", "flow")
-WAIT = int(os.environ.get("WAIT", "12"))
+SIGNUP = r"Your name|Nama kamu|New here|Baru di sini|Get my card|Dapatkan kartu"
+
+
+def is_signup(s):
+    return bool(s.find(SIGNUP))
+
+
+def sign_up(tag):
+    s = Snap(f"{tag}_stand_opened")
+    name = s.find(r"^(Your name|Nama kamu)")
+    if not name:
+        step(f"{tag}: sign-up form not on screen")
+        return False
+    phone = "0819" + "".join(random.choice("0123456789") for _ in range(8))
+    tap_xy(name[0], name[1] + 30, f"{tag} name field")
+    axe("type", f"iPhone Test {tag}")
+    time.sleep(2)
+    s = Snap(f"{tag}_name_typed")
+    ph = s.find(r"0812 ?3456") or s.find(r"^(Phone number|Nomor HP)")
+    if not ph:
+        step(f"{tag}: phone field not on screen")
+        return False
+    py = ph[1] if s.find(r"0812 ?3456") else ph[1] + 30
+    tap_xy(SCREEN[0] * 0.66, py, f"{tag} phone field")
+    axe("type", phone)
+    time.sleep(2)
+    Snap(f"{tag}_phone_typed")
+    step(f"{tag}: submit sign-up (Return) with test number ending {phone[-4:]}")
+    axe("key", "40")
+    time.sleep(WAIT)
+    s = Snap(f"{tag}_after_signup")
+    if is_signup(s):
+        btn = s.find(r"Get my card|Dapatkan kartu")
+        if btn:
+            tap_xy(*btn, f"{tag} Get my card")
+            time.sleep(WAIT)
+            s = Snap(f"{tag}_after_signup_2")
+    ok = not is_signup(s)
+    step(f"{tag}: after sign-up the screen is {'the CARD' if ok else 'still the sign-up form'}")
+    time.sleep(10)  # the card checks in with the server meanwhile
+    return ok
+
 
 if TEST == "cookie":
-    # The same question without our heavy page: a tab opened from outside
-    # Safari saves a cookie; does the NEXT tab opened from outside see it?
     for mode in MODES:
         step(f"===== COOKIE TEST, MODE {mode} =====")
         if mode == "private" and not go_private():
-            step("could not switch to Private; skipping")
+            step("could not open a Private tab; skipping")
             continue
         val = mode + str(random.randint(100, 999))
-        step(f"OPEN FROM OUTSIDE ({mode}, tab 1 saves cookie tapstik_test={val})")
-        sh("xcrun", "simctl", "openurl", U, f"https://httpbin.org/cookies/set/tapstik_test/{val}", timeout=300)
-        time.sleep(WAIT)
-        els = snap(f"{mode}_tab1_saved")
-        step(f"{mode} tab 1 shows its cookie: {bool(find(els, val))}")
-        step(f"OPEN FROM OUTSIDE ({mode}, tab 2 reads cookies)")
-        sh("xcrun", "simctl", "openurl", U, "https://httpbin.org/cookies", timeout=300)
-        time.sleep(WAIT)
-        els = snap(f"{mode}_tab2_reads")
-        seen = bool(find(els, val))
-        step(f"RESULT {mode}: tab 2 {'SEES' if seen else 'DOES NOT SEE'} the cookie tab 1 saved")
+        open_link(f"https://httpbin.org/cookies/set/tapstik_test/{val}", f"{mode}, tab 1 saves tapstik_test={val}")
+        s1 = Snap(f"{mode}_tab1_saved")
+        open_link("https://httpbin.org/cookies", f"{mode}, tab 2 reads cookies")
+        s2 = Snap(f"{mode}_tab2_reads")
+        step(
+            f"RESULT {mode}: tab1 {s1.tab} (private={s1.private}) saved {val}; "
+            f"tab2 {s2.tab} (private={s2.private}) {'SEES IT' if val in s2.text else 'DOES NOT SEE IT'}"
+            f"{' (same tab reused)' if s1.tab == s2.tab else ' (new tab)'}"
+        )
     step("done")
     raise SystemExit(0)
 
 for mode in MODES:
-    step(f"===== MODE {mode} =====")
+    step(f"===== TONI FLOW, MODE {mode} =====")
     if mode == "private" and not go_private():
-        step("could not switch to Private; skipping")
+        step("could not open a Private tab; skipping")
         continue
-    open_link(f"/open/{SLUG}", f"{mode}: stand tap")
-    if not sign_up(mode):
-        step(f"{mode}: sign-up did not reach the card; stamp test still runs")
-    open_link(f"/stamp/{SLUG}", f"{mode}: stamp tap")
-    els = snap(f"{mode}_after_stamp")
-    verdict(els, f"{mode} after STAMP")
-    time.sleep(4)
-    snap(f"{mode}_after_stamp_later")
-
+    open_link(f"{BASE}/open/{SLUG}", f"{mode}: stand tap")
+    signed = sign_up(mode)
+    open_link(f"{BASE}/stamp/{SLUG}", f"{mode}: stamp tap")
+    s = Snap(f"{mode}_after_stamp")
+    time.sleep(WAIT)
+    s2 = Snap(f"{mode}_after_stamp_later")
+    step(
+        f"RESULT {mode}: signed up={signed}; after the stamp the screen is "
+        f"{'the SIGN-UP PAGE (bug)' if is_signup(s2) else 'NOT the sign-up page (card/sticker)'}; "
+        f"tab {s2.tab} private={s2.private}"
+    )
 step("done")
