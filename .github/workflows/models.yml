@@ -1,0 +1,42 @@
+name: iphone-models
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        default: "my-cafe-473245"
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - { device: "iPhone 17 Pro Max", ios: "26", runner: macos-26 }
+          - { device: "iPhone 16e", ios: "26", runner: macos-26 }
+          - { device: "iPhone 11", ios: "26", runner: macos-26 }
+          - { device: "iPhone SE (3rd generation)", ios: "26", runner: macos-26 }
+          - { device: "iPhone 13 mini", ios: "18", runner: macos-15 }
+          - { device: "iPhone XS", ios: "18", runner: macos-15 }
+          - { device: "iPhone XR", ios: "18", runner: macos-15 }
+          - { device: "iPhone X", ios: "16", runner: macos-15, download: "16.4" }
+    name: ${{ matrix.device }} (iOS ${{ matrix.ios }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AXe
+        run: brew install cameroncooke/axe/axe && axe --version
+      - name: Test TapStik on ${{ matrix.device }}
+        env:
+          SLUG: ${{ inputs.slug }}
+          TEST: device
+          WAIT: "45"
+          DEVICE: ${{ matrix.device }}
+          IOS: ${{ matrix.ios }}
+          DOWNLOAD: ${{ matrix.download }}
+        run: python3 drive.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.device }} iOS ${{ matrix.ios }}
+          path: out/

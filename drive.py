@@ -44,20 +44,47 @@ def sh(*a, check=False, timeout=120):
 
 
 def pick_device():
-    d = json.loads(sh("xcrun", "simctl", "list", "devices", "available", "-j", check=True).stdout)["devices"]
-    best = None
-    for rt, devs in d.items():
-        m = re.search(r"iOS-(\d+)-(\d+)", rt)
-        if not m:
-            continue
-        ver = (int(m.group(1)), int(m.group(2)))
-        for dev in devs:
-            if re.match(r"iPhone \d+$", dev["name"]):
-                key = (ver, dev["name"] == "iPhone 17", dev["name"])
-                if not best or key > best[0]:
-                    best = (key, dev)
-    step(f"device {best[1]['name']} iOS {best[0][0]}")
-    return best[1]["udid"]
+    want, ios = os.environ.get("DEVICE", ""), os.environ.get("IOS", "")
+    if os.environ.get("DOWNLOAD"):
+        # An older iOS that the runner doesn't carry (iPhone X tops out at iOS 16).
+        step(f"downloading iOS {os.environ['DOWNLOAD']} for the simulator (slow)")
+        r = sh("xcodebuild", "-downloadPlatform", "iOS", "-buildVersion", os.environ["DOWNLOAD"], timeout=3600)
+        step(f"download exit {r.returncode}: {(r.stdout + r.stderr)[-300:]}")
+    rts = json.loads(sh("xcrun", "simctl", "list", "runtimes", "-j", check=True).stdout)["runtimes"]
+    rts = [r for r in rts if r.get("platform") == "iOS" and r.get("isAvailable")]
+    step("iOS runtimes here: " + ", ".join(r["version"] for r in rts))
+    if not want:
+        d = json.loads(sh("xcrun", "simctl", "list", "devices", "available", "-j", check=True).stdout)["devices"]
+        best = None
+        for rt, devs in d.items():
+            m = re.search(r"iOS-(\d+)-(\d+)", rt)
+            if not m:
+                continue
+            ver = (int(m.group(1)), int(m.group(2)))
+            for dev in devs:
+                if re.match(r"iPhone \d+$", dev["name"]):
+                    key = (ver, dev["name"] == "iPhone 17", dev["name"])
+                    if not best or key > best[0]:
+                        best = (key, dev)
+        step(f"device {best[1]['name']} iOS {best[0][0]}")
+        return best[1]["udid"]
+    cands = [r for r in rts if r["version"].startswith(ios)] if ios else rts
+    if not cands:
+        step(f"RESULT device: no iOS {ios} runtime on this machine; cannot test {want}")
+        raise SystemExit(0)
+    rt = sorted(cands, key=lambda r: [int(x) for x in r["version"].split(".")])[-1]
+    types = json.loads(sh("xcrun", "simctl", "list", "devicetypes", "-j", check=True).stdout)["devicetypes"]
+    dt = next((t for t in types if t["name"].lower() == want.lower()), None)
+    if not dt:
+        step(f"RESULT device: no device type '{want}' in this Xcode; cannot test it")
+        raise SystemExit(0)
+    r = sh("xcrun", "simctl", "create", "tapstik-" + re.sub(r"\W+", "-", want), dt["identifier"], rt["identifier"])
+    udid = r.stdout.strip()
+    if r.returncode or not udid:
+        step(f"RESULT device: {want} cannot run iOS {rt['version']}: {r.stderr.strip()[:200]}")
+        raise SystemExit(0)
+    step(f"device {want} iOS {rt['version']} (created)")
+    return udid
 
 
 sh("swiftc", "-O", "-o", "ocr", "ocr.swift", timeout=600)
@@ -330,6 +357,29 @@ def block_all_cookies():
     time.sleep(WAIT)
     return True
 
+
+if TEST == "device":
+    # Everything a customer does, on this iPhone: sign up, card, stamp tap, and the
+    # Private-tab rule (no form in a Private tab).
+    open_link(f"{BASE}/open/{SLUG}", "normal: stand tap")
+    signed = sign_up("normal")
+    open_link(f"{BASE}/stamp/{SLUG}", "normal: stamp tap")
+    s = Snap("normal_after_stamp")
+    time.sleep(WAIT)
+    s2 = Snap("normal_after_stamp_later")
+    stamped = not is_signup(s2)
+    step(f"RESULT normal: signed up={signed}; stamp tap {'found the card' if stamped else 'went to SIGN-UP'}")
+    priv = None
+    if go_private():
+        open_link(f"{BASE}/open/{SLUG}", "private: stand tap")
+        s = Snap("private_join")
+        priv = bool(s.find(r"can.t be made|tidak bisa dibuat|private tab|tab pribadi"))
+        step(f"RESULT private: {'the no-card message shows' if priv else 'NO message (form shown?)'}")
+    else:
+        step("RESULT private: could not open a Private tab")
+    step(f"SUMMARY signup={signed} stamp={stamped} private_rule={priv}")
+    step("done")
+    raise SystemExit(0)
 
 if TEST == "detect":
     # Does the Private-tab check give the right answer in each kind of tab?
