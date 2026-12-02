@@ -116,12 +116,12 @@ SCREEN = (402.0, 874.0)
 
 
 class Snap:
-    def __init__(self, name):
+    def __init__(self, name, light=False):
         global n, SCREEN
         n += 1
         self.base = os.path.join(OUT, f"{n:02d}_{name}")
         sh("xcrun", "simctl", "io", U, "screenshot", self.base + ".png", timeout=300)
-        self.els = flat(tree())
+        self.els = [] if light else flat(tree())
         app = ax_find(self.els, r"^Safari \|")
         if app:
             SCREEN = (app["frame"]["width"], app["frame"]["height"])
@@ -290,64 +290,41 @@ if TEST == "cookie":
     step("done")
     raise SystemExit(0)
 
+def tap_text(pattern, why, scrolls=8, x=None):
+    """Find text on screen (scrolling down the list if needed) and tap it."""
+    for i in range(scrolls):
+        s = Snap("settings_" + re.sub(r"\W+", "_", why), light=True)
+        xy = s.find(pattern)
+        if xy and 100 < xy[1] < SCREEN[1] - 70:
+            tap_xy(x if x is not None else xy[0], xy[1], why)
+            time.sleep(8)
+            return True
+        axe("gesture", "scroll-up", "--distance", "0.3")
+        time.sleep(4)
+    step(f"Settings: '{why}' not found on screen")
+    return False
+
+
 def block_all_cookies():
-    # Settings > Apps > Safari > Block All Cookies (a normal-looking Safari).
+    # Settings > Apps > Safari > Advanced > Block All Cookies.
     step("turning on Safari's Block All Cookies in Settings")
     sh("xcrun", "simctl", "terminate", U, "com.apple.mobilesafari")
     sh("xcrun", "simctl", "launch", U, "com.apple.Preferences", timeout=300)
     time.sleep(WAIT)
-    for label in ["Apps", "Safari"]:
-        axe("gesture", "scroll-up", "--until-label", label, timeout=600)
-        time.sleep(3)
-        els = flat(tree())
-        e = next((x for x in els if (x.get("AXLabel") or "") == label), None)
-        if not e:
-            Snap("settings_missing_" + label)
-            step(f"Settings: '{label}' not found")
-            return False
-        tap_xy(*center(e), f"Settings: {label}")
-        time.sleep(8)
-    axe("gesture", "scroll-up", "--until-label", "Block All Cookies", timeout=600)
-    time.sleep(3)
-    s = Snap("safari_settings")
-    e = ax_find(s.els, r"^Block All Cookies")
-    if not e:
-        # iOS 26: Safari > Advanced > Block All Cookies
-        axe("gesture", "scroll-up", "--until-label", "Advanced", timeout=600)
-        time.sleep(3)
-        for _ in range(5):
-            els = flat(tree())
-            adv = next((x for x in els if (x.get("AXLabel") or "") == "Advanced"), None)
-            if adv and 80 < center(adv)[1] < SCREEN[1] - 90:
-                tap_xy(*center(adv), "Settings: Advanced")
-                time.sleep(8)
-                break
-            step(f"Advanced at y={center(adv)[1] if adv else None}; scrolling")
-            axe("gesture", "scroll-up", "--distance", "0.3")
-            time.sleep(4)
-        s = Snap("safari_advanced")
-        e = ax_find(s.els, r"^Block All Cookies")
-    for _ in range(4):
-        if e and center(e)[1] < SCREEN[1] - 90:
-            break
-        axe("gesture", "scroll-up", "--distance", "0.3")
-        time.sleep(4)
-        s = Snap("safari_advanced_scrolled")
-        e = ax_find(s.els, r"^Block All Cookies")
-    if not e:
-        step("Block All Cookies switch not found")
+    if not tap_text(r"^Apps$", "Apps"):
         return False
-    step(f"Block All Cookies before: value={e.get('AXValue')}")
-    tap_xy(*center(e), "Block All Cookies switch")
-    time.sleep(5)
-    s = Snap("block_confirm")
-    b = ax_find(s.els, r"^Block All \|")
-    if b:
-        tap_xy(*center(b), "confirm Block All")
-        time.sleep(5)
-    s = Snap("safari_settings_after")
-    e = ax_find(s.els, r"^Block All Cookies")
-    step(f"Block All Cookies after: value={(e or {}).get('AXValue')}")
+    if not tap_text(r"^Safari$", "Safari"):
+        return False
+    if not tap_text(r"^Advanced$", "Advanced"):
+        return False
+    if not tap_text(r"^Block All Cookies$", "Block All Cookies switch", x=SCREEN[0] - 55):
+        return False
+    s = Snap("block_confirm", light=True)
+    xy = s.find(r"^Block All$")
+    if xy:
+        tap_xy(*xy, "confirm Block All")
+        time.sleep(6)
+    Snap("block_all_cookies_after", light=True)
     sh("xcrun", "simctl", "terminate", U, "com.apple.Preferences")
     sh("xcrun", "simctl", "launch", U, "com.apple.mobilesafari", timeout=300)
     time.sleep(WAIT)
