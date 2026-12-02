@@ -30,7 +30,13 @@ def step(msg):
 
 
 def sh(*a, check=False, timeout=120):
-    r = subprocess.run(a, capture_output=True, text=True, timeout=timeout)
+    try:
+        r = subprocess.run(a, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        step("TIMEOUT: " + " ".join(a)[:120])
+        if check:
+            raise
+        return subprocess.CompletedProcess(a, 124, "", "timeout")
     if r.returncode and check:
         raise RuntimeError(" ".join(a) + "\n" + r.stdout + r.stderr)
     return r
@@ -57,6 +63,10 @@ U = pick_device()
 sh("xcrun", "simctl", "boot", U)
 sh("xcrun", "simctl", "bootstatus", U, "-b", check=True, timeout=600)
 time.sleep(5)
+step("axe check: " + sh("axe", "list-simulators", timeout=120).stdout[:300].replace("\n", " / "))
+# First Safari launch (any welcome screens) before the test starts.
+sh("xcrun", "simctl", "launch", U, "com.apple.mobilesafari", timeout=120)
+time.sleep(10)
 
 
 def axe(*a, timeout=60):
@@ -64,7 +74,7 @@ def axe(*a, timeout=60):
 
 
 def tree():
-    r = axe("describe-ui")
+    r = axe("describe-ui", timeout=90)
     try:
         return json.loads(r.stdout)
     except Exception:
@@ -108,7 +118,7 @@ def snap(name):
     global n
     n += 1
     base = os.path.join(OUT, f"{n:02d}_{name}")
-    axe("screenshot", "--output", base + ".png")
+    sh("xcrun", "simctl", "io", U, "screenshot", base + ".png", timeout=60)
     t = tree()
     json.dump(t, open(base + ".json", "w"), indent=1)
     els = flat(t)
