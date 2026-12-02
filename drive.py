@@ -45,13 +45,17 @@ def sh(*a, check=False, timeout=120):
 
 def pick_device():
     want, ios = os.environ.get("DEVICE", ""), os.environ.get("IOS", "")
-    if os.environ.get("DOWNLOAD"):
+    def runtimes():
+        rts = json.loads(sh("xcrun", "simctl", "list", "runtimes", "-j", check=True).stdout)["runtimes"]
+        return [r for r in rts if r.get("platform") == "iOS" and r.get("isAvailable")]
+    rts = runtimes()
+    if os.environ.get("DOWNLOAD") and not any(r["version"].startswith(ios) for r in rts):
         # An older iOS that the runner doesn't carry (iPhone X tops out at iOS 16).
         step(f"downloading iOS {os.environ['DOWNLOAD']} for the simulator (slow)")
+        sh("xcodebuild", "-runFirstLaunch", timeout=900)
         r = sh("xcodebuild", "-downloadPlatform", "iOS", "-buildVersion", os.environ["DOWNLOAD"], timeout=3600)
         step(f"download exit {r.returncode}: {(r.stdout + r.stderr)[-300:]}")
-    rts = json.loads(sh("xcrun", "simctl", "list", "runtimes", "-j", check=True).stdout)["runtimes"]
-    rts = [r for r in rts if r.get("platform") == "iOS" and r.get("isAvailable")]
+        rts = runtimes()
     step("iOS runtimes here: " + ", ".join(r["version"] for r in rts))
     if not want:
         d = json.loads(sh("xcrun", "simctl", "list", "devices", "available", "-j", check=True).stdout)["devices"]
@@ -74,7 +78,9 @@ def pick_device():
         raise SystemExit(0)
     rt = sorted(cands, key=lambda r: [int(x) for x in r["version"].split(".")])[-1]
     types = json.loads(sh("xcrun", "simctl", "list", "devicetypes", "-j", check=True).stdout)["devicetypes"]
-    dt = next((t for t in types if t["name"].lower() == want.lower()), None)
+    key = lambda x: re.sub(r"[^a-z0-9]", "", x.lower().replace("ʀ", "r"))
+    dt = next((t for t in types if key(t["name"]) == key(want)
+               or key(t["identifier"].rsplit(".", 1)[-1]) == key(want)), None)
     if not dt:
         step(f"RESULT device: no device type '{want}' in this Xcode; cannot test it")
         raise SystemExit(0)
@@ -203,6 +209,12 @@ def open_link(url, why):
 def go_private():
     s = Snap("before_private")
     more = ax_find(s.els, r"MoreMenuButton|^More \|")
+    if not more:
+        step("toolbar hidden; opening a short page so Safari shows it again")
+        open_link(f"{BASE}/privacy", "reset toolbar")
+        time.sleep(10)
+        s = Snap("before_private_2")
+        more = ax_find(s.els, r"MoreMenuButton|^More \|")
     if not more:
         step("More button not found")
         return False
