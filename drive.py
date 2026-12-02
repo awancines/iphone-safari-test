@@ -154,10 +154,16 @@ def tap_xy(x, y, why):
 
 
 def close_tips():
-    els = flat(tree())
-    b = ax_find(els, r"xmark\.circle\.fill|^Close \|")
-    if b:
-        tap_xy(*center(b), "close Safari tip")
+    for _ in range(2):
+        els = flat(tree())
+        if not ax_find(els, r"TipView|dismiss popup"):
+            return
+        b = ax_find(els, r"xmark\.circle\.fill|^Close \|")
+        if b:
+            tap_xy(*center(b), "close Safari tip")
+        else:
+            tap_xy(SCREEN[0] / 2, 120, "dismiss Safari tip")
+        time.sleep(3)
 
 
 def open_link(url, why):
@@ -175,15 +181,12 @@ def go_private():
         return False
     tap_xy(*center(more), "More (⋯)")
     s = Snap("more_menu")
-    p = ax_find(s.els, r"New Private Tab|Private")
-    if p:
-        tap_xy(*center(p), "New Private Tab")
-    else:
-        xy = s.find(r"Private")
-        if not xy:
-            step("no Private item in the menu")
-            return False
-        tap_xy(*xy, "Private (from screen text)")
+    xy = s.find(r"New Private Tab")
+    if not xy:
+        step("no New Private Tab in the menu")
+        return False
+    tap_xy(*xy, "New Private Tab (from screen text)")
+    time.sleep(5)
     s = Snap("private_tab")
     return s.private == "true"
 
@@ -196,22 +199,30 @@ def is_signup(s):
 
 
 def sign_up(tag):
+    close_tips()
     s = Snap(f"{tag}_stand_opened")
     name = s.find(r"^(Your name|Nama kamu)")
     if not name:
         step(f"{tag}: sign-up form not on screen")
         return False
     phone = "0819" + "".join(random.choice("0123456789") for _ in range(8))
-    tap_xy(name[0], name[1] + 30, f"{tag} name field")
-    axe("type", f"iPhone Test {tag}")
-    time.sleep(2)
-    s = Snap(f"{tag}_name_typed")
+    for attempt in range(3):
+        close_tips()
+        tap_xy(name[0], name[1] + 30, f"{tag} name field (try {attempt + 1})")
+        time.sleep(6)
+        axe("type", f"iPhone Test {tag}")
+        time.sleep(3)
+        s = Snap(f"{tag}_name_typed")
+        if s.find(r"iPhone Test"):
+            break
+        name = s.find(r"^(Your name|Nama kamu)") or name
     ph = s.find(r"0812 ?3456") or s.find(r"^(Phone number|Nomor HP)")
     if not ph:
         step(f"{tag}: phone field not on screen")
         return False
     py = ph[1] if s.find(r"0812 ?3456") else ph[1] + 30
     tap_xy(SCREEN[0] * 0.66, py, f"{tag} phone field")
+    time.sleep(6)
     axe("type", phone)
     time.sleep(2)
     Snap(f"{tag}_phone_typed")
