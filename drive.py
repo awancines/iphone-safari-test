@@ -70,7 +70,7 @@ sh("xcrun", "simctl", "launch", U, "com.apple.mobilesafari", timeout=120)
 time.sleep(15)
 
 
-def axe(*a, timeout=180):
+def axe(*a, timeout=600):
     return sh("axe", *a, "--udid", U, timeout=timeout)
 
 
@@ -232,11 +232,29 @@ def sign_up(tag):
         step(f"{tag}: phone field not on screen")
         return False
     py = ph[1] if s.find(r"0812 ?3456") else ph[1] + 30
-    tap_xy(SCREEN[0] * 0.66, py, f"{tag} phone field")
-    time.sleep(6)
-    axe("type", phone)
-    time.sleep(2)
-    Snap(f"{tag}_phone_typed")
+    time.sleep(10)
+    for attempt in range(3):
+        tap_xy(SCREEN[0] * 0.66, py, f"{tag} phone field (try {attempt + 1})")
+        time.sleep(10)
+        axe("type", phone)
+        time.sleep(4)
+        s = Snap(f"{tag}_phone_typed")
+        if s.find(r"^iPhone Test \w+\d"):
+            step(f"{tag}: the number went into the name field; fixing the name")
+            nm = s.find(r"^iPhone Test")
+            tap_xy(nm[0], nm[1], f"{tag} name field")
+            time.sleep(6)
+            axe("key-combo", "--modifiers", "227", "--key", "4")  # Cmd+A
+            time.sleep(2)
+            axe("type", f"iPhone Test {tag}")
+            time.sleep(4)
+            s = Snap(f"{tag}_name_fixed")
+            ph2 = s.find(r"0812 ?3456")
+            if ph2:
+                py = ph2[1]
+            continue
+        if s.find(phone[-4:]):
+            break
     step(f"{tag}: submit sign-up (Return) with test number ending {phone[-4:]}")
     axe("key", "40")
     time.sleep(WAIT)
