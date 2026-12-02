@@ -323,14 +323,14 @@ def block_all_cookies():
                 time.sleep(8)
                 break
             step(f"Advanced at y={center(adv)[1] if adv else None}; scrolling")
-            axe("gesture", "scroll-down", "--distance", "0.4")
+            axe("gesture", "scroll-up", "--distance", "0.3")
             time.sleep(4)
         s = Snap("safari_advanced")
         e = ax_find(s.els, r"^Block All Cookies")
     for _ in range(4):
         if e and center(e)[1] < SCREEN[1] - 90:
             break
-        axe("gesture", "scroll-down", "--distance", "0.4")
+        axe("gesture", "scroll-up", "--distance", "0.3")
         time.sleep(4)
         s = Snap("safari_advanced_scrolled")
         e = ax_find(s.els, r"^Block All Cookies")
