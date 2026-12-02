@@ -1,0 +1,29 @@
+name: iphone-tap-test
+on:
+  workflow_dispatch:
+    inputs:
+      modes:
+        description: "normal,private"
+        default: "normal,private"
+      slug:
+        default: "my-cafe-473245"
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AXe
+        run: brew install cameroncooke/axe/axe && axe --version
+      - name: Simulators on this runner
+        run: xcrun simctl list devices available | grep -i iphone | head -20
+      - name: Toni's flow in Safari
+        env:
+          MODES: ${{ inputs.modes }}
+          SLUG: ${{ inputs.slug }}
+        run: python3 drive.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-run
+          path: out/
