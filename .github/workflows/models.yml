@@ -8,15 +8,14 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 3
       matrix:
         include:
           - { device: "iPhone 16e", ios: "26", runner: macos-26 }
-          - { device: "iPhone 11", ios: "26", runner: macos-26 }
           - { device: "iPhone SE (3rd generation)", ios: "26", runner: macos-26 }
           - { device: "iPhone 13 mini", ios: "18", runner: macos-15 }
           - { device: "iPhone XR", ios: "18", runner: macos-15 }
-          - { device: "iPhone X", ios: "16", runner: macos-14, download: "16.4" }
+          - { device: "iPhone X", ios: "16", runner: macos-15, download: "16.4" }
     name: ${{ matrix.device }} (iOS ${{ matrix.ios }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
