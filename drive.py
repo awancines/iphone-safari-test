@@ -162,7 +162,9 @@ class Snap:
         tabid = (doc or {}).get("AXUniqueId") or ""
         self.tab = (re.search(r"UUID=([0-9A-F]{8})", tabid) or [None, "?"])[1]
         self.private = (re.search(r"IsPrivate=(\w+)", tabid) or [None, "?"])[1]
-        r = sh("./ocr", self.base + ".png", timeout=180)
+        r = sh("./ocr", self.base + ".png", timeout=420)
+        if not (r.stdout or "").strip():
+            r = sh("./ocr", self.base + ".png", timeout=420)
         try:
             self.ocr = json.loads(r.stdout or "[]")
         except Exception:
@@ -216,8 +218,7 @@ def go_private():
         s = Snap("before_private_2")
         more = ax_find(s.els, r"MoreMenuButton|^More \|")
     if not more:
-        step("More button not found")
-        return False
+        return go_private_tabs(s)
     tap_xy(*center(more), "More (⋯)")
     s = Snap("more_menu")
     xy = s.find(r"New Private Tab")
@@ -228,6 +229,40 @@ def go_private():
     time.sleep(5)
     s = Snap("private_tab")
     return s.private == "true"
+
+
+def go_private_tabs(s):
+    # iOS 18 and older: no More menu. Tabs button -> "Private" group -> new tab.
+    labels = sorted({f"{e.get('AXLabel')}|{e.get('AXUniqueId')}" for e in s.els if e.get("AXLabel") or e.get("AXUniqueId")})
+    open(os.path.join(OUT, "labels_before_private.txt"), "w").write(chr(10).join(labels))
+    tabs = ax_find(s.els, r"^Tabs \||TabOverview|Show Tabs|TabsButton")
+    if tabs:
+        tap_xy(*center(tabs), "Tabs button")
+    else:
+        tap_xy(SCREEN[0] * 0.92, SCREEN[1] * 0.94, "Tabs button (by position)")
+    time.sleep(6)
+    s = Snap("tab_overview")
+    open(os.path.join(OUT, "labels_tab_overview.txt"), "w").write(chr(10).join(sorted(
+        {f"{e.get('AXLabel')}|{e.get('AXUniqueId')}" for e in s.els if e.get("AXLabel") or e.get("AXUniqueId")})))
+    priv = ax_find(s.els, r"^Private \||PrivateBrowsing|Private Tab") or None
+    if priv:
+        tap_xy(*center(priv), "Private group")
+    else:
+        xy = s.find(r"^Private$|^Private")
+        if not xy:
+            step("no Private group in the tab overview")
+            return False
+        tap_xy(*xy, "Private group (from screen text)")
+    time.sleep(5)
+    s = Snap("private_group")
+    new = ax_find(s.els, r"New Tab|NewTab|AddTab|Add Tab|^Add \|")
+    if new:
+        tap_xy(*center(new), "new Private tab (+)")
+    else:
+        tap_xy(SCREEN[0] * 0.08, SCREEN[1] * 0.94, "new Private tab (+) by position")
+    time.sleep(6)
+    s = Snap("private_tab")
+    return s.private == "true" or bool(s.find(r"Private Browsing"))
 
 
 SIGNUP = r"Your name|Nama kamu|New here|Baru di sini|Get my card|Dapatkan kartu"
@@ -369,6 +404,22 @@ def block_all_cookies():
     time.sleep(WAIT)
     return True
 
+
+if TEST == "privonly":
+    # Only the Private-tab rule (sign-up and stamp already passed on this model).
+    open_link(f"{BASE}/privacy", "normal: a short page")
+    close_tips()
+    priv = None
+    if go_private():
+        open_link(f"{BASE}/open/{SLUG}", "private: stand tap")
+        s = Snap("private_join")
+        priv = bool(s.find(r"can.t be made|tidak bisa dibuat|private tab|tab pribadi"))
+        step(f"RESULT private: {'the no-card message shows' if priv else 'NO message (form shown?)'} (tab private={s.private})")
+    else:
+        step("RESULT private: could not open a Private tab")
+    step(f"SUMMARY private_rule={priv}")
+    step("done")
+    raise SystemExit(0)
 
 if TEST == "device":
     # Everything a customer does, on this iPhone: sign up, card, stamp tap, and the
