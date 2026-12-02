@@ -1,0 +1,30 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>private check</title>
+<body style="font:28px -apple-system,sans-serif;padding:24px;background:#fff;color:#000">
+<div id="r">checking</div>
+<div id="d" style="font-size:18px;margin-top:16px"></div>
+<script>
+  (async () => {
+    let msg = "no getDirectory", priv = false;
+    try {
+      if (navigator.storage && navigator.storage.getDirectory) {
+        await navigator.storage.getDirectory();
+        msg = "getDirectory OK";
+      }
+    } catch (e) {
+      const m = String((e && e.message) || e);
+      msg = "ERROR " + m;
+      priv = m.includes("unknown transient reason");
+    }
+    let q = "";
+    try {
+      const est = await navigator.storage.estimate();
+      q = "quota " + Math.round(est.quota / 1048576) + " MB";
+    } catch (e) {
+      q = "no estimate";
+    }
+    document.getElementById("r").textContent = priv ? "RESULT PRIVATE" : "RESULT NORMAL";
+    document.getElementById("d").textContent = msg + " / " + q;
+  })();
+</script>

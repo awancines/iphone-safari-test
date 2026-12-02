@@ -331,6 +331,23 @@ def block_all_cookies():
     return True
 
 
+if TEST == "detect":
+    # Does the Private-tab check give the right answer in each kind of tab?
+    srv = subprocess.Popen(["python3", "-m", "http.server", "8765"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(3)
+    for mode in ["normal", "private"]:
+        step(f"===== DETECT, MODE {mode} =====")
+        if mode == "private" and not go_private():
+            step("could not open a Private tab; skipping")
+            continue
+        open_link("http://localhost:8765/detect.html", f"{mode}: check page")
+        s = Snap(f"detect_{mode}")
+        res = "PRIVATE" if s.find(r"RESULT PRIVATE") else "NORMAL" if s.find(r"RESULT NORMAL") else "unreadable"
+        step(f"RESULT detect {mode}: page says {res}; Safari says private={s.private}")
+    srv.terminate()
+    step("done")
+    raise SystemExit(0)
+
 if TEST == "dark":
     # Only the look: is a NORMAL tab's address bar dark in Dark Mode?
     sh("xcrun", "simctl", "ui", U, "appearance", "dark")
