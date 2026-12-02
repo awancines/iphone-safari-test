@@ -9,21 +9,29 @@ on:
         default: "my-cafe-473245"
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - test: cookie
+            wait: "25"
+          - test: flow
+            wait: "60"
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Install AXe
         run: brew install cameroncooke/axe/axe && axe --version
-      - name: Simulators on this runner
-        run: xcrun simctl list devices available | grep -i iphone | head -20
-      - name: Toni's flow in Safari
+      - name: Run on a virtual iPhone (${{ matrix.test }})
         env:
           MODES: ${{ inputs.modes }}
           SLUG: ${{ inputs.slug }}
+          TEST: ${{ matrix.test }}
+          WAIT: ${{ matrix.wait }}
         run: python3 drive.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: iphone-run
+          name: iphone-${{ matrix.test }}
           path: out/

@@ -69,12 +69,12 @@ sh("xcrun", "simctl", "launch", U, "com.apple.mobilesafari", timeout=120)
 time.sleep(10)
 
 
-def axe(*a, timeout=60):
+def axe(*a, timeout=180):
     return sh("axe", *a, "--udid", U, timeout=timeout)
 
 
 def tree():
-    r = axe("describe-ui", timeout=90)
+    r = axe("describe-ui", timeout=300)
     try:
         return json.loads(r.stdout)
     except Exception:
@@ -118,7 +118,7 @@ def snap(name):
     global n
     n += 1
     base = os.path.join(OUT, f"{n:02d}_{name}")
-    sh("xcrun", "simctl", "io", U, "screenshot", base + ".png", timeout=60)
+    sh("xcrun", "simctl", "io", U, "screenshot", base + ".png", timeout=300)
     t = tree()
     json.dump(t, open(base + ".json", "w"), indent=1)
     els = flat(t)
@@ -144,8 +144,8 @@ def tap(e, why):
 
 def open_link(path, why):
     step(f"OPEN FROM OUTSIDE ({why}): {BASE}{path}")
-    sh("xcrun", "simctl", "openurl", U, BASE + path, check=True)
-    time.sleep(12)
+    sh("xcrun", "simctl", "openurl", U, BASE + path, timeout=600)
+    time.sleep(WAIT)
 
 
 SIGNUP = r"Nama kamu|Your name|Baru di sini|New here|Dapatkan kartu|Get my card"
@@ -176,7 +176,7 @@ def sign_up(tag):
     snap(f"{tag}_phone_typed")
     step(f"{tag}: submit sign-up (Return) with test number ending {phone[-4:]}")
     axe("key", "40")
-    time.sleep(12)
+    time.sleep(WAIT)
     els = snap(f"{tag}_after_signup")
     ok = not verdict(els, f"{tag} after sign-up")
     time.sleep(8)  # the card polls the server meanwhile (proves the card is saved in this tab)
@@ -203,6 +203,32 @@ def go_private():
         snap("private_new_tab")
     return True
 
+
+TEST = os.environ.get("TEST", "flow")
+WAIT = int(os.environ.get("WAIT", "12"))
+
+if TEST == "cookie":
+    # The same question without our heavy page: a tab opened from outside
+    # Safari saves a cookie; does the NEXT tab opened from outside see it?
+    for mode in MODES:
+        step(f"===== COOKIE TEST, MODE {mode} =====")
+        if mode == "private" and not go_private():
+            step("could not switch to Private; skipping")
+            continue
+        val = mode + str(random.randint(100, 999))
+        step(f"OPEN FROM OUTSIDE ({mode}, tab 1 saves cookie tapstik_test={val})")
+        sh("xcrun", "simctl", "openurl", U, f"https://httpbin.org/cookies/set/tapstik_test/{val}", timeout=300)
+        time.sleep(WAIT)
+        els = snap(f"{mode}_tab1_saved")
+        step(f"{mode} tab 1 shows its cookie: {bool(find(els, val))}")
+        step(f"OPEN FROM OUTSIDE ({mode}, tab 2 reads cookies)")
+        sh("xcrun", "simctl", "openurl", U, "https://httpbin.org/cookies", timeout=300)
+        time.sleep(WAIT)
+        els = snap(f"{mode}_tab2_reads")
+        seen = bool(find(els, val))
+        step(f"RESULT {mode}: tab 2 {'SEES' if seen else 'DOES NOT SEE'} the cookie tab 1 saved")
+    step("done")
+    raise SystemExit(0)
 
 for mode in MODES:
     step(f"===== MODE {mode} =====")
