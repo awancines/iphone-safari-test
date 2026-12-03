@@ -232,35 +232,46 @@ def go_private():
 
 
 def go_private_tabs(s):
-    # iOS 18 and older: no More menu. Tabs button -> "Private" group -> new tab.
-    labels = sorted({f"{e.get('AXLabel')}|{e.get('AXUniqueId')}" for e in s.els if e.get("AXLabel") or e.get("AXUniqueId")})
-    open(os.path.join(OUT, "labels_before_private.txt"), "w").write(chr(10).join(labels))
-    tabs = ax_find(s.els, r"^Tabs \||TabOverview|Show Tabs|TabsButton")
-    if tabs:
-        tap_xy(*center(tabs), "Tabs button")
+    # iOS 18 and older: Tabs button -> tab view -> "N Tabs" group menu -> Private -> New tab.
+    def dump(s, name):
+        open(os.path.join(OUT, f"labels_{name}.txt"), "w").write(chr(10).join(sorted(
+            {f"{e.get('AXLabel')}|{e.get('AXUniqueId')}" for e in s.els if e.get("AXLabel") or e.get("AXUniqueId")})))
+    dump(s, "before_private")
+    for attempt in range(3):
+        tabs = ax_find(s.els, r"TabOverviewButton|^Tabs \|")
+        if tabs:
+            tap_xy(*center(tabs), f"Tabs button (try {attempt + 1})")
+        else:
+            tap_xy(SCREEN[0] * 0.92, SCREEN[1] * 0.94, "Tabs button (by position)")
+        time.sleep(15)
+        s = Snap("tab_overview")
+        dump(s, "tab_overview")
+        if ax_find(s.els, r"TabGroupsButton|AddTabButton|TabViewDoneButton"):
+            break
     else:
-        tap_xy(SCREEN[0] * 0.92, SCREEN[1] * 0.94, "Tabs button (by position)")
-    time.sleep(6)
-    s = Snap("tab_overview")
-    open(os.path.join(OUT, "labels_tab_overview.txt"), "w").write(chr(10).join(sorted(
-        {f"{e.get('AXLabel')}|{e.get('AXUniqueId')}" for e in s.els if e.get("AXLabel") or e.get("AXUniqueId")})))
-    priv = ax_find(s.els, r"^Private \||PrivateBrowsing|Private Tab") or None
-    if priv:
-        tap_xy(*center(priv), "Private group")
-    else:
-        xy = s.find(r"^Private$|^Private")
-        if not xy:
-            step("no Private group in the tab overview")
-            return False
-        tap_xy(*xy, "Private group (from screen text)")
-    time.sleep(5)
+        step("tab view did not open")
+        return False
+    groups = ax_find(s.els, r"TabGroupsButton")
+    if groups:
+        tap_xy(*center(groups), "tab groups menu")
+        time.sleep(8)
+        s = Snap("groups_menu")
+        dump(s, "groups_menu")
+    priv = ax_find(s.els, r"^Private \||PrivateBrowsing")
+    xy = center(priv) if priv else s.find(r"^Private$|^Private\b")
+    if not xy:
+        step("no Private choice in the tab groups menu")
+        return False
+    tap_xy(*xy, "Private group")
+    time.sleep(8)
     s = Snap("private_group")
-    new = ax_find(s.els, r"New Tab|NewTab|AddTab|Add Tab|^Add \|")
+    dump(s, "private_group")
+    new = ax_find(s.els, r"AddTabButton|New tab|NewTab")
     if new:
         tap_xy(*center(new), "new Private tab (+)")
     else:
         tap_xy(SCREEN[0] * 0.08, SCREEN[1] * 0.94, "new Private tab (+) by position")
-    time.sleep(6)
+    time.sleep(8)
     s = Snap("private_tab")
     return s.private == "true" or bool(s.find(r"Private Browsing"))
 
