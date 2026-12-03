@@ -11,8 +11,8 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { device: "iPhone 13 mini", ios: "18", runner: macos-15, test: privonly }
-          - { device: "iPhone X", ios: "16", runner: macos-15, download: "16.4", test: privonly }
+          - { device: "iPhone XR", ios: "18", runner: macos-15, test: privonly }
+          - { device: "iPhone XS", ios: "18", runner: macos-15, test: privonly }
     name: ${{ matrix.device }} (iOS ${{ matrix.ios }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
